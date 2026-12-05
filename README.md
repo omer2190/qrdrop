@@ -9,20 +9,24 @@
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20(planned)%20%7C%20macOS%20(planned)-blue)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 
-QRDrop is a small, open-source, cross-platform tool for **local network file sharing**. The first release targets **GNOME/Nautilus on Linux** (right-click menu). The goal is to support **Windows, macOS, and more Linux desktops** with the same simple flow.
+QRDrop is a small, open-source tool for **local network file sharing**. Pick a file (or folder) and QRDrop serves it on your LAN and shows a QR code to scan and download. 
+
+**v0.2** makes the core cross-platform (Python stdlib): it works as a CLI on Linux, Windows, and macOS, and includes a GNOME/Nautilus right-click integration. Native Windows/macOS context-menu integrations are on the roadmap.
 
 ---
 
 ## Features / المميزات
 
+- **Cross-platform core:** CLI works on Linux, Windows, and macOS (Python 3.10+).
 - **One click (GNOME Files/Nautilus):** right-click a file and choose *مشاركة عبر QR*.
-- **QR code window** (GTK4) with the link and a **Copy link** button.
-- **Direct download** over your local network (HTTP). Works with any phone browser/camera.
+- **QR code window** (GTK4) when available, with **Copy link** + **Stop sharing**.
+- **Terminal fallback:** `--no-gui` prints the URL and a terminal QR (great for Windows/macOS/SSH).
+- **Share folders:** folders are zipped automatically (can disable with `--no-zip`).
 - **Multiple files:** select several files and get a small download page.
 - **Arabic/Unicode filenames** handled correctly.
 - **Resumable downloads** (HTTP Range) for large files.
-- **Safe by default:** serves only the files you selected, random port, auto-stops after 2 hours.
-- **No external Python dependencies:** stdlib + system GTK4 + a bundled single-file QR generator (MIT).
+- **Safe by default:** serves only selected items, random port, auto-stops after 2 hours.
+- **No external Python deps:** stdlib + optional system GTK4 + bundled QR generator (MIT).
 
 ---
 
@@ -40,7 +44,8 @@ QRDrop is a small, open-source, cross-platform tool for **local network file sha
 
 ## Requirements (v0.1, Linux / GNOME)
 
-- Linux with **GNOME / Nautilus** (tested on Fedora 45, GNOME 51, Wayland).
+- For the GUI right-click integration: Linux + **GNOME / Nautilus** (tested on Fedora 45, GNOME 51, Wayland).
+- For CLI mode: Linux / Windows / macOS with Python 3.10+.
 - **Python 3.10+**
 - **GTK4** (`python3-gobject`, `gtk4`)
 - **nautilus-python** (for the direct right-click menu item; the Scripts menu works without it)
@@ -85,10 +90,14 @@ This installs the `qrdrop` command. To also get the Nautilus right-click menu it
 ## Command line
 
 ```bash
-qrdrop /path/to/file                 # open QR window
+qrdrop /path/to/file                 # open QR window (or terminal fallback)
 qrdrop file1.zip photo.png           # multiple files (download page)
-qrdrop --no-gui /path/to/file        # print the link, no window
+qrdrop ./my-folder                   # folder is zipped automatically
+qrdrop --no-gui /path/to/file        # print link + terminal QR, no window
 qrdrop --ttl 600 /path/to/file       # auto-stop after 10 minutes (default 7200)
+qrdrop --port 8080 --bind 0.0.0.0 /path/to/file
+qrdrop --host 192.168.1.20 /path/to/file
+qrdrop --version
 ```
 
 ---
@@ -119,10 +128,11 @@ nautilus -q
 
 ## Roadmap
 
-- [ ] Windows support (context menu + tray/window).
-- [ ] macOS support.
+- [x] Cross-platform CLI core (Linux/Windows/macOS) with terminal QR fallback.
+- [x] Share folders (auto ZIP).
+- [ ] Windows Explorer context-menu integration.
+- [ ] macOS Finder integration.
 - [ ] More Linux desktops: Dolphin (KDE), Nemo, Caja.
-- [ ] Share folders (on-the-fly ZIP).
 - [ ] Port/bind options in the UI.
 - [ ] RPM / COPR / packaging.
 - [ ] Optional password / one-time link.
@@ -154,7 +164,9 @@ install.sh / uninstall.sh
 
 ## بالعربي (مختصر)
 
-**QRDrop** أداة مفتوحة المصدر لمشاركة الملفات على الشبكة المحلية عبر رمز QR: تختار ملفاً → يظهر رمز QR → يمسحه الهاتف فيحمّل الملف مباشرة (بدون سحابة/إنترنت). الإصدار الأول يدعم GNOME/Nautilus على لينكس، والخطة دعم ويندوز وmacOS وبقية بيئات لينكس.
+**QRDrop** أداة مفتوحة المصدر لمشاركة الملفات على الشبكة المحلية عبر رمز QR: تختار ملفاً (أو مجلداً) → يظهر رمز QR/رابط → يمسحه الهاتف فيحمّل الملف مباشرة (بدون سحابة/إنترنت).
+
+الإصدار v0.2: النواة تعمل على Linux/Windows/macOS عبر سطر الأوامر (`--no-gui` يطبع QR في الطرفية)، مع تكامل قائمة الزر الأيمن لـ GNOME/Nautilus على لينكس. دعم قوائم سياق Windows/macOS قادم.
 
 ```bash
 git clone https://github.com/omer2190/qrdrop.git

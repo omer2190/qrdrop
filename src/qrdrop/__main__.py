@@ -12,7 +12,7 @@ qrdrop — شارك أي ملف عبر الشبكة المحلية برمز QR.
 ~/.local/share/nautilus/scripts/ (GNOME)
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 import argparse
 import html
@@ -21,9 +21,12 @@ import os
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
+import webbrowser
+import zipfile
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -37,8 +40,9 @@ for _cand in (
     if os.path.isfile(os.path.join(_cand, "qrcodegen.py")) and _cand not in sys.path:
         sys.path.insert(0, _cand)
 
-APP_NAME = "مشاركة عبر QR"
+APP_NAME = "QRDrop"
 DEFAULT_TTL = 2 * 60 * 60  # ساعتان
+MAX_ZIP_SIZE = 2 * 1024 * 1024 * 1024  # 2 GiB safety cap for folder zipping
 
 
 # --------------------------------------------------------------------------
@@ -263,7 +267,7 @@ class Handler(BaseHTTPRequestHandler):
                     q=quote(name), n=html.escape(name), s=human_size(size)))
         body = """<!doctype html><html lang="ar" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ملفات مشتركة</title><style>
+<title>QRDrop - ملفات مشتركة</title><style>
 :root{color-scheme:light dark}
 body{font-family:system-ui,"Noto Naskh Arabic",sans-serif;margin:0;
 background:#0f1115;color:#e8eaed;display:flex;justify-content:center}
@@ -276,12 +280,12 @@ border:1px solid #262a31;border-radius:14px;padding:14px 16px}
 li a{color:#c8e6ff;text-decoration:none;font-weight:600;overflow-wrap:anywhere;flex:1}
 li a:hover{text-decoration:underline}
 .sz{color:#9aa0a6;font-size:.8rem;white-space:nowrap}
-footer{margin-top:28px;color:#6b7076;font-size:.8rem}
+footer{margin-top:28px;color:#6b7076;font-size:.8rem;direction:ltr;text-align:left}
 @media(prefers-color-scheme:light){body{background:#f6f7f9;color:#1b1c1e}
 li{background:#fff;border-color:#e3e5e8}li a{color:#0b57d0}.sz,p.sub{color:#5f6368}}
 </style></head><body><main>
-<h1>ملفات مشتركة</h1>
-<p class="sub">اضغط على الملف لتحميله مباشرة. المشاركة عبر الشبكة المحلية.</p>
+<h1>QRDrop</h1>
+<p class="sub">اضغط على الملف لتحميله مباشرة عبر الشبكة المحلية. / Tap a file to download over local network.</p>
 <ul>__ROWS__</ul>
 <footer>__BASE__</footer>
 </main></body></html>"""
@@ -495,107 +499,256 @@ def show_error(msg: str):
         print(msg, file=sys.stderr)
 
 
-def build_manifest(paths):
+def _unique_name(name: str, used: set) -> str:
+    base, ext = os.path.splitext(name)
+    candidate = name
+    i = 2
+    while candidate in used:
+        candidate = f"{base} ({i}){ext}"
+        i += 1
+    used.add(candidate)
+    return candidate
+
+
+def _safe_arcname(name: str) -> str:
+    # keep zip entries simple and portable
+    name = name.replace("\\", "/").strip("/")
+    parts = [p for p in name.split("/") if p not in ("", ".", "..")]
+    return "/".join(parts) or "shared"
+
+
+def zip_directory(dir_path: str) -> str:
+    """Create a temporary zip for a directory and return its path."""
+    root = os.path.abspath(dir_path)
+    base = os.path.basename(root.rstrip(os.sep)) or "shared"
+    tmpdir = tempfile.mkdtemp(prefix="qrdrop-zip-")
+    out = os.path.join(tmpdir, base + ".zip")
+    total = 0
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED,
+                         allowZip64=True) as zf:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            filenames.sort()
+            for fn in filenames:
+                full = os.path.join(dirpath, fn)
+                rel = os.path.relpath(full, root)
+                arc = _safe_arcname(os.path.join(base, rel))
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                if not os.path.isfile(full):
+                    continue
+                total += st.st_size
+                if total > MAX_ZIP_SIZE:
+                    raise ValueError(
+                        "المجلد كبير جداً للضغط التلقائي (الحد 2 GiB). "
+                        "Please zip it manually and share the zip file.")
+                zf.write(full, arcname=arc)
+    return out
+
+
+def build_manifest(paths, allow_zip=True):
     files = {}
     skipped = []
     seen = set()
+    temp_zips = []
+    used_names = set()
     for raw in paths:
         p = os.path.abspath(os.path.expanduser(raw))
         if not os.path.exists(p):
-            skipped.append(os.path.basename(raw) + " (غير موجود)")
-            continue
-        if os.path.isdir(p):
-            skipped.append(os.path.basename(p) + " (مجلد غير مدعوم)")
+            skipped.append(os.path.basename(str(raw)) + " (غير موجود / not found)")
             continue
         real = os.path.realpath(p)
         if real in seen:
             continue
         seen.add(real)
-        name = os.path.basename(p)
-        base, ext = os.path.splitext(name)
-        i = 2
-        while name in files:
-            name = f"{base} ({i}){ext}"
-            i += 1
+        if os.path.isdir(p):
+            if not allow_zip:
+                skipped.append(os.path.basename(p) + " (مجلد غير مدعوم / folder not supported)")
+                continue
+            try:
+                zp = zip_directory(p)
+            except Exception as exc:
+                skipped.append(os.path.basename(p) + f" (zip failed: {exc})")
+                continue
+            temp_zips.append(zp)
+            name = _unique_name(os.path.basename(zp), used_names)
+            files[name] = zp
+            continue
+        name = _unique_name(os.path.basename(p), used_names)
         files[name] = p
-    return files, skipped
+    return files, skipped, temp_zips
+
+
+def cleanup_temp(paths):
+    for p in paths:
+        try:
+            if os.path.isfile(p):
+                os.remove(p)
+            parent = os.path.dirname(p)
+            if parent and os.path.basename(parent).startswith("qrdrop-zip-"):
+                try:
+                    os.rmdir(parent)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(prog="qrdrop", description=APP_NAME)
+    ap.add_argument("files", nargs="*", help="Files/folders to share")
+    ap.add_argument("--version", action="version", version=f"qrdrop {__version__}")
+    ap.add_argument("--no-gui", action="store_true", help="Run without GUI (print URL)")
+    ap.add_argument("--ttl", type=int, default=DEFAULT_TTL,
+                    help="Share duration in seconds (default: 7200)")
+    ap.add_argument("--port", type=int, default=0,
+                    help="Port to listen on (default: random)")
+    ap.add_argument("--bind", default="0.0.0.0",
+                    help="Bind address (default: 0.0.0.0)")
+    ap.add_argument("--host", default=None,
+                    help="Host/IP to show in the URL/QR (default: auto-detect LAN IP)")
+    ap.add_argument("--no-zip", action="store_true",
+                    help="Do not auto-zip folders; skip them")
+    ap.add_argument("--open", action="store_true",
+                    help="Open the share URL in the default browser")
+    ap.add_argument("--print-qr", action="store_true",
+                    help="Print a QR code to the terminal (best-effort)")
+    return ap.parse_args(argv)
+
+
+def terminal_qr(text: str) -> str:
+    try:
+        import qrcodegen  # type: ignore
+    except Exception:
+        return ""
+    qr = qrcodegen.QrCode.encode_text(text, qrcodegen.QrCode.Ecc.MEDIUM)
+    size = qr.get_size()
+    border = 2
+    lines = []
+    # two rows per terminal line using half blocks
+    for y in range(-border, size + border, 2):
+        row = []
+        for x in range(-border, size + border):
+            top = 0 <= x < size and 0 <= y < size and qr.get_module(x, y)
+            bot = 0 <= x < size and 0 <= y + 1 < size and qr.get_module(x, y + 1)
+            if top and bot:
+                row.append("█")
+            elif top and not bot:
+                row.append("▀")
+            elif (not top) and bot:
+                row.append("▄")
+            else:
+                row.append(" ")
+        lines.append("".join(row))
+    return "\n".join(lines)
+
+
+def can_use_gui() -> bool:
+    if sys.platform.startswith("win") or sys.platform == "darwin":
+        # GTK may or may not exist; try later.
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(add_help=True, description=APP_NAME)
-    ap.add_argument("files", nargs="*", help="الملفات المراد مشاركتها")
-    ap.add_argument("--no-gui", action="store_true", help="بلا واجهة رسومية")
-    ap.add_argument("--ttl", type=int, default=DEFAULT_TTL,
-                    help="مدة المشاركة بالثواني (افتراضي 7200)")
-    args = ap.parse_args(argv)
+    args = parse_args(argv)
 
     paths = args.files
     if not paths:
         env = os.environ.get("NAUTILUS_SCRIPT_SELECTED_FILE_PATHS", "")
         paths = [x for x in env.splitlines() if x.strip()]
     if not paths:
-        show_error("لم يتم اختيار أي ملف.")
+        show_error("No files selected. / لم يتم اختيار أي ملف.")
         return 2
 
-    files, skipped = build_manifest(paths)
+    files, skipped, temp_zips = build_manifest(paths, allow_zip=not args.no_zip)
     if not files:
-        show_error("اختر ملفاً واحداً على الأقل (المجلدات غير مدعومة).")
+        cleanup_temp(temp_zips)
+        show_error("No supported files to share. / اختر ملفاً (أو مجلداً) للمشاركة.")
         return 2
 
-    ip = lan_ip()
+    ip = args.host or lan_ip()
     holder = {"base": ""}
 
     def base_url():
         return holder["base"]
 
+    class BoundShareServer(ShareServer):
+        def __init__(self, bind, port, files_map, base_url_getter):
+            self.files = files_map
+            self.base_url_getter = base_url_getter
+            self.last_activity = time.time()
+            ThreadingHTTPServer.__init__(self, (bind, port), Handler)
+
+    def start_server(port):
+        srv = BoundShareServer(args.bind, port, files, base_url)
+        p = srv.server_address[1]
+        if len(files) == 1:
+            u = "http://%s:%d/%s" % (ip, p, quote(next(iter(files))))
+        else:
+            u = "http://%s:%d/" % (ip, p)
+        holder["base"] = "http://%s:%d/" % (ip, p)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv, p, u
+
     try:
-        server = ShareServer(files, base_url)
+        server, port, url = start_server(args.port)
     except OSError as exc:
-        show_error("تعذّر تشغيل الخادم:\n%s" % exc)
+        cleanup_temp(temp_zips)
+        show_error("Could not start server / تعذّر تشغيل الخادم:\n%s" % exc)
         return 1
 
-    port = server.server_address[1]
     single = len(files) == 1
-    if single:
-        url = "http://%s:%d/%s" % (ip, port, quote(next(iter(files))))
-    else:
-        url = "http://%s:%d/" % (ip, port)
-    holder["base"] = "http://%s:%d/" % (ip, port)
-
-    threading.Thread(target=server.serve_forever, daemon=True).start()
 
     if skipped:
-        desktop_notify(APP_NAME, "تم تجاهل: " + "، ".join(skipped))
+        desktop_notify(APP_NAME, "تم تجاهل / skipped: " + "، ".join(skipped))
 
     names = list(files)
+    if args.open:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
 
-    if args.no_gui or (not os.environ.get("DISPLAY")
-                       and not os.environ.get("WAYLAND_DISPLAY")):
+    qr_text = terminal_qr(url) if (args.print_qr or args.no_gui) else ""
+
+    if args.no_gui or not can_use_gui():
+        if qr_text:
+            print(qr_text)
         run_cli(server, url, names, args.ttl)
+        cleanup_temp(temp_zips)
         return 0
 
     try:
-        tmpdir = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-                              "qrdrop")
+        tmpdir = os.path.join(os.environ.get("XDG_RUNTIME_DIR")
+                              or tempfile.gettempdir(), "qrdrop")
         os.makedirs(tmpdir, mode=0o700, exist_ok=True)
         png = qr_png(url, os.path.join(tmpdir, "qr-%d.png" % port))
     except Exception as exc:
         server.shutdown()
-        show_error("تعذّر توليد رمز QR:\n%s" % exc)
+        cleanup_temp(temp_zips)
+        show_error("Could not generate QR / تعذّر توليد رمز QR:\n%s" % exc)
         return 1
 
     try:
         gui(server, url, names, args.ttl, png)
     except Exception as exc:
-        server.shutdown()
-        show_error("تعذّر فتح نافذة QR:\n%s\n\nيمكنك استخدام الرابط:\n%s"
-                   % (exc, url))
-        return 1
+        # Fallback: keep server running, show terminal UI
+        print("GUI unavailable, falling back to terminal:", exc, file=sys.stderr)
+        q = qr_text or terminal_qr(url)
+        if q:
+            print(q)
+        run_cli(server, url, names, args.ttl)
+        cleanup_temp(temp_zips)
+        return 0
     finally:
         try:
             os.unlink(png)
         except OSError:
             pass
+        cleanup_temp(temp_zips)
     return 0
 
 
