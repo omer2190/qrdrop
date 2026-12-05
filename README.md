@@ -11,7 +11,7 @@
 
 QRDrop is a small, open-source tool for **local network file sharing**. Pick a file (or folder) and QRDrop serves it on your LAN and shows a QR code to scan and download. 
 
-**v0.2** makes the core cross-platform (Python stdlib): it works as a CLI on Linux, Windows, and macOS, and includes a GNOME/Nautilus right-click integration. Native Windows/macOS context-menu integrations are on the roadmap.
+**v0.3** adds **Windows Explorer integration** (right-click + Send To) on top of the cross-platform CLI core (Linux/Windows/macOS) and GNOME/Nautilus integration.
 
 ---
 
@@ -32,11 +32,14 @@ QRDrop is a small, open-source tool for **local network file sharing**. Pick a f
 
 ## How it works
 
-1. Select one or more files.
-2. Right-click → **مشاركة عبر QR** (or run `qrdrop <file>`).
-3. A window shows a QR code and a local URL like `http://192.168.x.x:PORT/file`.
+1. Select one or more files (or a folder).
+2. Share it:
+   - **Linux (GNOME):** right-click → **مشاركة عبر QR (QRDrop)** (or run `qrdrop <file>`)
+   - **Windows:** right-click → **Share with QRDrop** (or Send To → QRDrop)
+   - **macOS/any OS:** run `qrdrop --no-gui <file>`
+3. QRDrop shows a QR code / URL like `http://192.168.x.x:PORT/file`.
 4. Scan the QR with your phone (same Wi-Fi/LAN) to download directly.
-5. Close the window or press **Stop sharing** to end it (auto-stops after 2 hours).
+5. Stop sharing by closing the window / pressing Ctrl+C (auto-stops after 2 hours).
 
 > The phone and the computer must be on the same local network.
 
@@ -83,7 +86,20 @@ pipx install git+https://github.com/omer2190/qrdrop.git
 pip install --user git+https://github.com/omer2190/qrdrop.git
 ```
 
-This installs the `qrdrop` command. To also get the Nautilus right-click menu item, run `./install.sh` (or copy `integrations/nautilus/qrdrop.py` to `~/.local/share/nautilus-python/extensions/` and restart Nautilus).
+This installs the `qrdrop` command.
+
+- **GNOME/Nautilus menu:** run `./install.sh` (or copy `integrations/nautilus/qrdrop.py` to `~/.local/share/nautilus-python/extensions/` and restart Nautilus).
+- **Windows Explorer menu:** run:
+
+```powershell
+qrdrop --install-windows
+```
+
+To remove it:
+
+```powershell
+qrdrop --uninstall-windows
+```
 
 ---
 
@@ -130,7 +146,7 @@ nautilus -q
 
 - [x] Cross-platform CLI core (Linux/Windows/macOS) with terminal QR fallback.
 - [x] Share folders (auto ZIP).
-- [ ] Windows Explorer context-menu integration.
+- [x] Windows Explorer context-menu integration (per-user) + Send To.
 - [ ] macOS Finder integration.
 - [ ] More Linux desktops: Dolphin (KDE), Nemo, Caja.
 - [ ] Port/bind options in the UI.

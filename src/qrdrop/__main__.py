@@ -12,7 +12,7 @@ qrdrop — شارك أي ملف عبر الشبكة المحلية برمز QR.
 ~/.local/share/nautilus/scripts/ (GNOME)
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 import argparse
 import html
@@ -596,6 +596,129 @@ def cleanup_temp(paths):
             pass
 
 
+def _windows_pythonw() -> str:
+    exe = sys.executable
+    if os.name != "nt":
+        return exe
+    # Prefer pythonw.exe to avoid a lingering console window.
+    cand = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    return cand if os.path.exists(cand) else exe
+
+
+def _windows_launch_command() -> tuple[str, str]:
+    """Return (command_for_registry, exe_for_shortcut_target) for current install."""
+    pythonw = _windows_pythonw()
+    # Prefer the qrdrop shim if present (works for pip/pipx installs).
+    import shutil
+    shim = shutil.which("qrdrop") or shutil.which("qrdrop.exe")
+    if shim:
+        # Use shim for both context menu and SendTo.
+        return f'"{shim}" "%1"', shim
+    return f'"{pythonw}" -m qrdrop "%1"', pythonw
+
+
+def install_windows_integration(remove: bool = False) -> int:
+    if os.name != "nt":
+        print("Windows integration is only available on Windows.")
+        print("On Linux GNOME, use: ./install.sh")
+        return 2
+
+    import subprocess  # local import; only used on Windows
+    import winreg
+
+    cmd, target_exe = _windows_launch_command()
+    pythonw = _windows_pythonw()
+    menu_name = "Share with QRDrop"
+    sendto_name = "QRDrop.lnk"
+
+    # Per-user, no admin required.
+    targets = [
+        (winreg.HKEY_CURRENT_USER, r"Software\Classes\*\shell\QRDrop"),
+        (winreg.HKEY_CURRENT_USER, r"Software\Classes\Directory\shell\QRDrop"),
+    ]
+
+    def delete_tree(root, path):
+        try:
+            with winreg.OpenKey(root, path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+                # delete subkeys first
+                i = 0
+                subs = []
+                while True:
+                    try:
+                        subs.append(winreg.EnumKey(k, i))
+                        i += 1
+                    except OSError:
+                        break
+            for sub in subs:
+                delete_tree(root, path + "\\" + sub)
+            winreg.DeleteKey(root, path)
+        except FileNotFoundError:
+            pass
+
+    # SendTo shortcut (supports multi-select in one invocation).
+    appdata = os.environ.get("APPDATA", "")
+    sendto = os.path.join(appdata, "Microsoft", "Windows", "SendTo") if appdata else ""
+    sendto_path = os.path.join(sendto, sendto_name) if sendto else ""
+
+    if remove:
+        for root, path in targets:
+            delete_tree(root, path)
+        if sendto_path and os.path.exists(sendto_path):
+            try:
+                os.remove(sendto_path)
+            except OSError:
+                pass
+        print("QRDrop Windows integration removed.")
+        return 0
+
+    # Install context menu entries
+    for root, path in targets:
+        with winreg.CreateKeyEx(root, path, 0, winreg.KEY_WRITE) as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, menu_name)
+            winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, pythonw)
+            # Keep it simple and visible.
+        with winreg.CreateKeyEx(root, path + r"\command", 0, winreg.KEY_WRITE) as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, cmd)
+
+    # Install SendTo shortcut for multi-file selection.
+    if sendto_path:
+        os.makedirs(sendto, exist_ok=True)
+        # If target is a .py/exe shim (pipx), no args needed; if pythonw, pass -m qrdrop.
+        args = "" if os.path.basename(target_exe).lower().startswith("qrdrop") else "-m qrdrop"
+        ps = (
+            "$s=(New-Object -COM WScript.Shell).CreateShortcut($env:QRDROP_LNK);"
+            "$s.TargetPath=$env:QRDROP_EXE;"
+            "$s.Arguments=$env:QRDROP_ARGS;"
+            "$s.WorkingDirectory=$env:USERPROFILE;"
+            "$s.Description='Share files with QRDrop';"
+            "$s.Save()"
+        )
+        env = os.environ.copy()
+        env["QRDROP_LNK"] = sendto_path
+        env["QRDROP_EXE"] = target_exe
+        env["QRDROP_ARGS"] = args
+        try:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+        except Exception as e:
+            # Non-fatal: context menu still works.
+            print("Warning: could not create SendTo shortcut:", e)
+
+    print("QRDrop Windows integration installed (current user).")
+    print(" - Right-click a file/folder -> 'Share with QRDrop'")
+    print(" - Send To -> 'QRDrop' (supports multi-select)")
+    print()
+    print("Notes:")
+    print(" - Command: " + cmd)
+    print(" - If you move/uninstall QRDrop or Python, run --uninstall-windows then reinstall.")
+    return 0
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="qrdrop", description=APP_NAME)
     ap.add_argument("files", nargs="*", help="Files/folders to share")
@@ -615,6 +738,10 @@ def parse_args(argv=None):
                     help="Open the share URL in the default browser")
     ap.add_argument("--print-qr", action="store_true",
                     help="Print a QR code to the terminal (best-effort)")
+    ap.add_argument("--install-windows", action="store_true",
+                    help="Install Windows Explorer context-menu + SendTo (current user)")
+    ap.add_argument("--uninstall-windows", action="store_true",
+                    help="Remove Windows Explorer context-menu + SendTo (current user)")
     return ap.parse_args(argv)
 
 
@@ -646,14 +773,24 @@ def terminal_qr(text: str) -> str:
 
 
 def can_use_gui() -> bool:
-    if sys.platform.startswith("win") or sys.platform == "darwin":
-        # GTK may or may not exist; try later.
-        return True
+    # GTK4 GUI is available on GNOME/Linux; on Windows/macOS it may exist only in special setups.
+    # We attempt GUI by default on desktop sessions, but always fall back to terminal mode.
+    if sys.platform.startswith("linux"):
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    if os.name == "nt" or sys.platform == "darwin":
+        # No native GUI implemented yet; use terminal mode by default.
+        # (Users can still get a browser-opened page via --open.)
+        return False
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def main(argv=None):
     args = parse_args(argv)
+
+    if getattr(args, "install_windows", False):
+        return install_windows_integration(remove=False)
+    if getattr(args, "uninstall_windows", False):
+        return install_windows_integration(remove=True)
 
     paths = args.files
     if not paths:
@@ -714,7 +851,8 @@ def main(argv=None):
 
     qr_text = terminal_qr(url) if (args.print_qr or args.no_gui) else ""
 
-    if args.no_gui or not can_use_gui():
+    gui_wanted = (not args.no_gui) and can_use_gui()
+    if not gui_wanted:
         if qr_text:
             print(qr_text)
         run_cli(server, url, names, args.ttl)

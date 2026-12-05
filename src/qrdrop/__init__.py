@@ -1,7 +1,7 @@
 """QRDrop — share local files over LAN via QR code."""
 
 __all__ = ["__version__", "main"]
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 def main(argv=None):

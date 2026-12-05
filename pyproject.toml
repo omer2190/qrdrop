@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qrdrop"
-version = "0.2.0"
+version = "0.3.0"
 description = "Drop files to a nearby device by scanning a QR code. Simple local-network file sharing (Linux, Windows, macOS).")
 readme = "README.md"
 requires-python = ">=3.10"
