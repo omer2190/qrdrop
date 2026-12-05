@@ -2,7 +2,7 @@
 # إضافة Nautilus: عنصر "مشاركة عبر QR" مباشرة في قائمة الزر الأيمن.
 # تتطلب حزمة nautilus-python (مثبّتة على Fedora 45).
 #
-# الملف: ~/.local/share/nautilus-python/extensions/qr-share.py
+# الملف: ~/.local/share/nautilus-python/extensions/qrdrop.py
 # بعد الإضافة أعد تشغيل «الملفات»:  nautilus -q
 
 import os
@@ -18,12 +18,12 @@ for _ver in ("4.1", "4.0", "3.0"):
         continue
 
 from gi.repository import Nautilus, GObject, Gio  # noqa: E402
-SCRIPT = os.path.expanduser("~/.local/bin/qr-share")
-LABEL = "مشاركة عبر QR"
-TIP = "مشاركة الملف على الشبكة المحلية برمز QR للتحميل المباشر"
+SCRIPT = os.path.expanduser("~/.local/bin/qrdrop")
+LABEL = "مشاركة عبر QR (QRDrop)"
+TIP = "QRDrop: مشاركة الملف على الشبكة المحلية برمز QR للتحميل المباشر"
 
 
-class QrShareExtension(GObject.GObject, Nautilus.MenuProvider):
+class QRDropExtension(GObject.GObject, Nautilus.MenuProvider):
     """يضيف عنصر قائمة لمشاركة الملفات المحددة عبر QR."""
 
     def __init__(self):
@@ -56,7 +56,7 @@ class QrShareExtension(GObject.GObject, Nautilus.MenuProvider):
             return
 
         item = Nautilus.MenuItem(
-            name="QrShareExtension::Share",
+            name="QRDropExtension::Share",
             label=LABEL,
             tip=TIP,
         )

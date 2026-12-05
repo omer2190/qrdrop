@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-qr-share — شارك أي ملف عبر الشبكة المحلية برمز QR.
+qrdrop — شارك أي ملف عبر الشبكة المحلية برمز QR.
 
 الاستخدام:
-    qr-share FILE [FILE ...]        # يفتح نافذة QR وخادماً محلياً
-    qr-share --no-gui FILE ...      # بلا واجهة (يطبع الرابط ويعمل في الطرفية)
-    qr-share --ttl 3600 FILE ...     # مدة المشاركة بالثواني (افتراضي 7200)
+    qrdrop FILE [FILE ...]        # يفتح نافذة QR وخادماً محلياً
+    qrdrop --no-gui FILE ...      # بلا واجهة (يطبع الرابط ويعمل في الطرفية)
+    qrdrop --ttl 3600 FILE ...     # مدة المشاركة بالثواني (افتراضي 7200)
 
 ملاحظة: يُستدعى تلقائياً من قائمة الزر الأيمن في Nautilus عبر
-~/.local/share/nautilus/scripts/
+~/.local/share/nautilus/scripts/ (GNOME)
 """
 
 __version__ = "0.1.0"
@@ -27,12 +27,12 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# دعم التشغيل كملف مثبت (~/.local/bin) أو كحزمة Python (python -m qrshare)
+# دعم التشغيل كملف مثبت (~/.local/bin) أو كحزمة Python (python -m qrdrop)
 _HERE = os.path.dirname(os.path.realpath(__file__))
 for _cand in (
     _HERE,  # packaged alongside qrcodegen.py
-    os.path.abspath(os.path.join(_HERE, "..", "lib", "qrshare")),  # ~/.local layout
-    os.path.expanduser("~/.local/lib/qrshare"),
+    os.path.abspath(os.path.join(_HERE, "..", "lib", "qrdrop")),  # ~/.local layout
+    os.path.expanduser("~/.local/lib/qrdrop"),
 ):
     if os.path.isfile(os.path.join(_cand, "qrcodegen.py")) and _cand not in sys.path:
         sys.path.insert(0, _cand)
@@ -140,7 +140,7 @@ class ShareServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "QrShare/1.0"
+    server_version = "QRDrop/1.0"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -335,7 +335,7 @@ def gui(server, url: str, names, ttl: int, png_path: str):
     gi.require_version("Gtk", "4.0")
     from gi.repository import Gtk, Gdk, GLib
 
-    app = Gtk.Application(application_id="io.github.qrshare.p%d" % os.getpid())
+    app = Gtk.Application(application_id="io.github.qrdrop.p%d" % os.getpid())
 
     state = {"done": False}
 
@@ -576,7 +576,7 @@ def main(argv=None):
 
     try:
         tmpdir = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-                              "qr-share")
+                              "qrdrop")
         os.makedirs(tmpdir, mode=0o700, exist_ok=True)
         png = qr_png(url, os.path.join(tmpdir, "qr-%d.png" % port))
     except Exception as exc:

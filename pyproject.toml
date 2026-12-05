@@ -3,16 +3,16 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "nautilus-qr-share"
+name = "qrdrop"
 version = "0.1.0"
-description = "Share local files over your LAN with a QR code (right-click in GNOME Files / Nautilus)."
+description = "Drop any file to a nearby device by scanning a QR code. Cross-platform local file sharing (starts with GNOME/Nautilus).")
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
   { name = "omer2190" }
 ]
-keywords = ["nautilus", "gnome", "qr", "qr-code", "file-sharing", "lan", "linux"]
+keywords = ["qr", "qr-code", "file-sharing", "lan", "linux", "windows", "macos", "nautilus", "gnome", "airdrop"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: X11 Applications :: GTK",
@@ -27,12 +27,12 @@ classifiers = [
 # No runtime Python dependencies: uses stdlib + GTK4 (system) + bundled qrcodegen.py (MIT).
 
 [project.urls]
-Homepage = "https://github.com/omer2190/nautilus-qr-share"
-Repository = "https://github.com/omer2190/nautilus-qr-share"
-Issues = "https://github.com/omer2190/nautilus-qr-share/issues"
+Homepage = "https://github.com/omer2190/qrdrop"
+Repository = "https://github.com/omer2190/qrdrop"
+Issues = "https://github.com/omer2190/qrdrop/issues"
 
 [project.scripts]
-qr-share = "qrshare.__main__:main"
+qrdrop = "qrdrop.__main__:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

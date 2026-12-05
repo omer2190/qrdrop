@@ -2,32 +2,35 @@
 set -euo pipefail
 
 # install.sh — تثبيت محلي لمستخدم GNOME/Nautilus (بدون root)
+# QRDrop local installer
 # Usage: ./install.sh
 
 PREFIX="${HOME}/.local"
 BIN_DIR="${PREFIX}/bin"
-LIB_DIR="${PREFIX}/lib/qrshare"
+LIB_DIR="${PREFIX}/lib/qrdrop"
 SCRIPT_DIR="${HOME}/.local/share/nautilus/scripts"
 EXT_DIR="${HOME}/.local/share/nautilus-python/extensions"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "==> Installing qr-share ..."
-install -Dm755 "${ROOT}/src/qrshare/__main__.py" "${BIN_DIR}/qr-share"
-install -Dm644 "${ROOT}/src/qrshare/__init__.py" "${LIB_DIR}/__init__.py"
-install -Dm644 "${ROOT}/src/qrshare/qrcodegen.py" "${LIB_DIR}/qrcodegen.py"
+echo "==> Installing qrdrop ..."
+install -Dm755 "${ROOT}/src/qrdrop/__main__.py" "${BIN_DIR}/qrdrop"
+install -Dm644 "${ROOT}/src/qrdrop/__init__.py" "${LIB_DIR}/__init__.py"
+install -Dm644 "${ROOT}/src/qrdrop/qrcodegen.py" "${LIB_DIR}/qrcodegen.py"
 
 # Nautilus menu integration (both paths for convenience)
-install -Dm644 "${ROOT}/integrations/nautilus/qr-share.py" "${EXT_DIR}/qr-share.py"
+install -Dm644 "${ROOT}/integrations/nautilus/qrdrop.py" "${EXT_DIR}/qrdrop.py"
 install -Dm755 "${ROOT}/integrations/nautilus-script/Share via QR" "${SCRIPT_DIR}/مشاركة عبر QR"
 
-# Make the packaged main import qrcodegen from installed lib dir too
-# (the script already searches common locations; we also drop a copy next to bin's lib path)
+# Compatibility symlink (old name)
+ln -sfn "${BIN_DIR}/qrdrop" "${BIN_DIR}/qr-share"
+
 
 echo
 echo "✓ Installed:"
-echo "  ${BIN_DIR}/qr-share"
-echo "  ${EXT_DIR}/qr-share.py            (direct right-click menu item)"
+echo "  ${BIN_DIR}/qrdrop
+  ${BIN_DIR}/qr-share (compat symlink)"
+echo "  ${EXT_DIR}/qrdrop.py            (direct right-click menu item)"
 echo "  ${SCRIPT_DIR}/مشاركة عبر QR  (Scripts menu fallback)"
 echo
 echo "Next steps:"

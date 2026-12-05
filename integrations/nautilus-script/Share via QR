@@ -21,4 +21,4 @@ if [ ${#files[@]} -eq 0 ]; then
     exit 1
 fi
 
-exec "$HOME/.local/bin/qr-share" "${files[@]}"
+exec "$HOME/.local/bin/qrdrop" "${files[@]}"
